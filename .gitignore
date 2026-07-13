@@ -6,3 +6,5 @@ __pycache__/
 *.csv
 *.gz
 .DS_Store
+notebooks/dublin_airbnb.duckdb
+notebooks/dublin_airbnb.duckdb.wal
