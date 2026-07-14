@@ -1,52 +1,125 @@
-# Dublin Airbnb Analytics Infrastructure Pipeline
+# Dublin Airbnb Market Intelligence - Data Engineering & Analysis
 
-A data engineering pipeline that ingests, cleans, and transforms raw, unstructured short-term rental data into an optimized, high-performance Star Schema Data Warehouse powered by DuckDB.
+A data engineering pipeline that ingests, cleans, and transforms raw, unstructured short-term
+rental data into an optimized, high-performance star schema data warehouse powered by DuckDB.
 
 ## Operational Architecture
 
-This project architecture rejects flat-file processing in favor of a relational Star Schema. Descriptive metadata is isolated into low-cardinality Dimension Tables, while transactional events are streamed into compressed, foreign-key-indexed Fact Tables.
-
-Architectural Layout:
-- dim_hosts and dim_geography filter into dim_listings.
-- dim_listings connects directly to fact_occupancy and fact_reviews via unified surrogate keys.
+This project's architecture rejects flat-file processing in favor of a relational star schema.
+Descriptive metadata is isolated into low-cardinality dimension tables, while transactional
+events are streamed into compressed, foreign-key-indexed fact tables.
 
 ### Data Warehouse Schema Blueprint
-*   dim_listings (6,966 rows): Core structural property parameters including accommodates, bedrooms, and pricing baselines.
-*   dim_hosts (4,058 rows): Verified operator metadata tracking host identity status and Superhost distributions.
-*   dim_geography (6,741 rows): Deduplicated spatial dimension utilizing composite coordinate keys generated from latitude and longitude.
-*   fact_occupancy (2,548,066 rows): High-volume forward-looking temporal event log capturing availability and booking parameters.
-*   fact_reviews (368,429 rows): Historical consumer sentiment log linking text comments and review footprints to properties.
+
+* **dim_listings** (6,966 rows): Core structural property parameters — accommodates, bedrooms, and pricing baselines.
+* **dim_hosts** (4,058 rows): Host metadata tracking identity-verification status and superhost distribution.
+* **dim_geography** (6,741 rows): Deduplicated spatial dimension using composite coordinate keys derived from latitude/longitude.
+* **fact_occupancy** (2,548,066 rows): Forward-looking temporal event log capturing daily availability and night-stay constraints.
+* **fact_reviews** (368,429 rows): Historical guest review log linking comment text and review metadata to listings.
 
 ---
 
-## Advanced Data Engineering and Cleaning Rules
+## Data Engineering & Cleaning Rules
 
-The raw data contained structural anomalies, missing variables, and mismatched data types. The pipeline executes defensive sanitization using Pandas:
+The raw data contained structural anomalies, missing values, and mismatched data types. The
+pipeline applies defensive sanitization using pandas:
 
-1.  Text-Based Null Traps: Neutralized over 32 hidden floating-point NaN value traps embedded within the text comment fields of reviews to prevent text-processing pipeline failures.
-2.  Regular Expression Currency Casts: Developed robust regex cleaning rules to strip financial text patterns (currency symbols and commas), safely converting object data types into high-precision numeric floats.
-3.  Statistical Median Imputation: Identified missing data gaps in property structural capacities and applied structural median value imputations grouped by property sub-types to maintain distribution integrity.
-4.  Temporal and Flag Standardization: Transformed binary indicator fields ('t'/'f') into true boolean flags (True/False) and cast object strings into explicit datetime indices.
+1. **Text-based null traps:** Neutralized 32 null values embedded in the free-text `comments`
+   field of the reviews dataset (cast to empty string) to prevent downstream text-processing
+   failures.
+2. **Regex currency casts:** Stripped currency symbols and thousands separators from the raw
+   `price` field via regex and cast the result to a numeric float (`$93.33` → `93.33`).
+3. **Median imputation:** Filled missing values in `bathrooms`, `bedrooms`, `beds`, and `price`
+   using the overall column median (not grouped by property or room type — a straightforward,
+   single-pass imputation, documented as a known limitation below).
+4. **Boolean & datetime standardization:** Mapped text flags (`'t'`/`'f'`) to true boolean
+   values, and cast string date fields to explicit `datetime` types.
 
 ---
 
-## Storage Engine and Performance Benchmarks
+## Storage Engine & Performance
 
 The warehouse is built on DuckDB (v1.5.4):
-*   Column-Oriented Architecture: Reduces query IO overhead by only scanning columns requested by analytical queries rather than reading full rows from disk.
-*   Advanced Compression: The entire production-ready warehouse encompassing 2,934,260 total database records compresses down into a single, high-density 99.01 MB local database binary file (dublin_airbnb.duckdb).
+
+* **Column-oriented architecture:** reduces query I/O by scanning only the columns a query
+  requests, rather than reading full rows from disk.
+* **Compression:** the full warehouse — 2,934,260 total rows across all five tables — compresses
+  into a single 99.01 MB local database file (`dublin_airbnb.duckdb`).
+
 ---
+
+## Repository Structure
+
+```
+.
+├── data/                        # Raw Inside Airbnb source files (not committed — see Data Setup)
+│   ├── listings.csv             # Summary listings
+│   ├── listings.csv.gz          # Detailed listings
+│   ├── calendar.csv.gz          # Daily availability
+│   ├── reviews.csv              # Review summary
+│   ├── reviews.csv.gz           # Detailed reviews
+│   ├── neighbourhoods.csv       # Neighbourhood reference list
+│   └── neighbourhoods.geojson   # Neighbourhood boundary polygons
+├── notebooks/
+│   ├── Data_Discovery.ipynb     # Dataset familiarization & profiling
+│   └── Data_Engineering.ipynb   # Ingestion, cleaning, star-schema modeling
+├── dublin_airbnb.duckdb         # Output: persistent DuckDB warehouse (generated locally, gitignored)
+└── README.md
+```
+
+## Data Setup
+
+Raw data is not committed to this repository. To reproduce:
+
+1. Go to the [Inside Airbnb "Get the Data" page](https://insideairbnb.com/get-the-data/) and
+   locate **Dublin, Ireland**.
+2. Download into `data/`: `listings.csv.gz`, `listings.csv`,`calendar.csv.gz`, `reviews.csv.gz`,
+   `reviews.csv`,`neighbourhoods.csv`, `neighbourhoods.geojson`.
+No API keys or credentials are required.
+
+## Environment Setup
+
+```bash
+# 1. Create and activate a virtual environment
+python3 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+
+# 2. Install dependencies
+pip install pandas numpy duckdb jupyter
+
+# 3. Launch Jupyter
+jupyter notebook notebooks/
+```
 
 ## Run and Recreate the Warehouse
 
-The database binary is excluded from source control (.gitignore) to prevent repository bloat. To build and initialize the data warehouse locally:
+The database binary is excluded from source control (`.gitignore`) to prevent repository bloat.
+To build and initialize the data warehouse locally:
 
 1. Clone the repository:
+   ```bash
    git clone https://github.com/viduracc/airbnb-analytics-pipeline.git
    cd airbnb-analytics-pipeline
-
-2. Ensure the raw CSV dataset dependencies are placed in your local data directory. /data
-
+   ```
+2. Place the raw CSV/GeoJSON files from Data Setup into `data/`.
 3. Execute the notebooks sequentially:
-   * Run notebooks/Data_Discovery.ipynb to view the diagnostic audit.
-   * Run notebooks/Data_Engineering.ipynb to execute the cleaning pipeline and compile the physical DuckDB database.
+   - Run `notebooks/Data_Discovery.ipynb` to view the diagnostic/profiling audit.
+   - Run `notebooks/Data_Engineering.ipynb` to execute the cleaning pipeline and build the
+     DuckDB warehouse.
+
+## Known Limitations & Next Steps
+
+- No enrichment layer yet: `dim_listings` does not currently carry joined review-summary metrics
+  or calendar-derived occupancy/revenue estimates.
+- No automated/scheduled pipeline — re-running against a new Inside Airbnb snapshot currently
+  means manually re-executing both notebooks.
+- No analytical SQL query set or EDA/statistical analysis has been built on top of the warehouse
+  yet — the current scope is the engineering foundation (ingestion → cleaning → star schema),
+  not market-level analysis.
+
+## License & Data Attribution
+
+Source data © [Inside Airbnb](https://insideairbnb.com/), licensed under a
+[Creative Commons Attribution 4.0 International License])
+(CC BY 4.0). This repository contains no raw Airbnb data — only code and the generated DuckDB
+schema — and credits Inside Airbnb as the source per the license's attribution requirement.
