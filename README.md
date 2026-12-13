@@ -6,8 +6,9 @@ rental data into an optimized, star schema data warehouse powered by DuckDB.
 ## Operational Architecture
 
 This project's architecture rejects flat-file processing in favor of a relational star schema.
-Descriptive metadata is isolated into low-cardinality dimension tables, while transactional
-events are streamed into compressed, foreign-key-indexed fact tables.
+Descriptive attributes sit in dimension tables and daily availability and reviews sit in fact
+tables, all built in one batch with `CREATE TABLE ... AS SELECT`. The keys shown below are
+logical: no primary key, foreign key or index constraints are declared in DuckDB.
 
 ### Data Warehouse Schema Blueprint
 
@@ -47,6 +48,8 @@ erDiagram
         BIGINT listing_key FK
         TIMESTAMP date
         BOOLEAN is_available
+        BIGINT minimum_nights
+        BIGINT maximum_nights
     }
     fact_reviews {
         BIGINT review_key PK
@@ -70,7 +73,8 @@ pipeline applies defensive sanitization using pandas:
    `price` field via regex and cast the result to a numeric float (`$93.33` → `93.33`).
 3. **Median imputation:** Filled missing values in `bathrooms`, `bedrooms`, `beds`, and `price`
    using the overall column median (not grouped by property or room type — a straightforward,
-   single-pass imputation, documented as a known limitation below).
+   single-pass imputation). Only 5,578 of 6,966 listings have a price, so about 1,388 prices
+   (20%) are the median, 182.62.
 4. **Boolean & datetime standardization:** Mapped calendar availability text flags (`'t'`/`'f'`)
    to true boolean values, and cast string date fields to explicit `datetime` types.
 
@@ -101,8 +105,8 @@ The warehouse is built on DuckDB (v1.5.4):
 │   └── neighbourhoods.geojson   # Neighbourhood boundary polygons
 ├── notebooks/
 │   ├── Data_Discovery.ipynb     # Dataset familiarization & profiling
-│   └── Data_Engineering.ipynb   # Ingestion, cleaning, star-schema modeling
-├── dublin_airbnb.duckdb         # Output: persistent DuckDB warehouse (generated locally, gitignored)
+│   ├── Data_Engineering.ipynb   # Ingestion, cleaning, star-schema modeling
+│   └── dublin_airbnb.duckdb     # Output: DuckDB warehouse (generated locally, gitignored)
 └── README.md
 ```
 
@@ -158,5 +162,4 @@ To build and initialize the data warehouse locally:
 
 Source data © [Inside Airbnb](https://insideairbnb.com/), licensed under a
 [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
-This repository contains no raw Airbnb data — only code and the generated DuckDB
-schema — and credits Inside Airbnb as the source per the license's attribution requirement.
+This repository contains no raw Airbnb data and no database file, only the notebooks, and credits Inside Airbnb as the source per the license's attribution requirement.
